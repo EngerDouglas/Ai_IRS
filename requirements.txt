@@ -1,0 +1,27 @@
+# Core API
+fastapi>=0.100.0
+uvicorn>=0.23.0
+pydantic>=2.0.0
+python-multipart>=0.0.6
+
+# Ollama
+ollama>=0.1.0
+
+# RAG and Document Processing
+langchain>=0.1.0
+langchain-community>=0.0.10
+langchain-text-splitters>=0.0.1
+chromadb>=0.4.0
+pypdf>=3.17.0
+pymupdf>=1.23.0
+
+# Embeddings
+sentence-transformers>=2.2.0
+
+# Utilities
+numpy>=1.24.0
+python-dotenv>=1.0.0
+aiofiles>=23.2.0
+
+# GPU Support
+torch>=2.0.0

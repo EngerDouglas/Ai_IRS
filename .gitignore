@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+logs/
+cache/
+models/
+vectorstore/
+*.log
+.DS_Store

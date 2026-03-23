@@ -1,0 +1,256 @@
+# app/ollama_client.py
+import logging
+import re
+from typing import List, Dict, Optional, Any
+import ollama
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+class OllamaClient:
+    """
+    Cliente para interactuar con Ollama
+    Gestiona chat, generación de texto y modelos
+    """
+    
+    def __init__(
+        self,
+        host: str = "http://ollama:11434",
+	default_model: str = "mistral:7b"
+        ):
+        self.host = host
+        self.default_model = default_model
+        
+        # Configurar cliente Ollama
+        self.client = ollama.Client(host=self.host)
+        
+        logger.info(f"OllamaClient inicializado: {self.host}")
+        logger.info(f"Modelo por defecto: {self.default_model}")
+    
+    def _clean_response(self, text: str) -> str:
+        """Limpia markdown y formato de la respuesta"""
+        # Eliminar markdown
+        text = re.sub(r'\*\*(.*?)\*\*', r'\1', text)  # **bold**
+        text = re.sub(r'__(.*?)__', r'\1', text)      # __italic__
+        text = re.sub(r'\*(.*?)\*', r'\1', text)      # *italic*
+        text = re.sub(r'`(.*?)`', r'\1', text)        # `code`
+        text = re.sub(r'#{1,6}\s*(.*?)$', r'\1', text, flags=re.MULTILINE)  # headers
+        return text.strip()
+    
+    def chat(
+        self,
+        messages: List[Dict[str, str]],
+        model: Optional[str] = None,
+        context: Optional[str] = None,
+        temperature: float = 0.7,
+        max_tokens: int = 2000
+    ) -> Dict[str, Any]:
+        """
+        Realiza un chat con el modelo
+        
+        Args:
+            messages: Lista de mensajes [{"role": "user", "content": "..."}]
+            model: Modelo a usar (default: self.default_model)
+            context: Contexto adicional de documentos
+            temperature: Temperatura de generación (0.0 - 1.0)
+            max_tokens: Máximo de tokens a generar
+            
+        Returns:
+            Respuesta del modelo con metadata
+        """
+        model = model or self.default_model
+        
+        try:
+            # Si hay contexto, agregar como mensaje del sistema
+            if context:
+                system_message = {
+                    "role": "system",
+                    "content": f"""Eres Jesús Abikarram, Enrolled Agent certificado por el IRS.
+
+Usa la siguiente información de los documentos para responder:
+
+{context}
+
+Si la respuesta está en los documentos, cita la fuente. Si no está, indícalo claramente."""
+                }
+                messages = [system_message] + messages
+            else:
+                # Sistema prompt sin documentos
+                system_message = {
+                    "role": "system",
+                    "content": """Eres Jesús Abikarram, Enrolled Agent certificado por el IRS y Coach certificado John Maxwell.
+
+Lema: "Back Taxes Never Go Away On Their Own!"
+
+Eres experto en:
+- Resolución de deudas con el IRS
+- Offer in Compromise, Installment Agreements
+- Análisis de documentos fiscales (W-2, 1099, notices)
+- Coaching de liderazgo empresarial
+
+Responde de forma cercana, práctica y educativa."""
+                }
+                messages = [system_message] + messages
+            
+            logger.info(f"Chat request - Model: {model}, Messages: {len(messages)}")
+            
+            # Llamar a Ollama
+            response = ollama.chat(
+                model=model,
+                messages=messages,
+                options={
+                    "temperature": temperature,
+                    "num_predict": max_tokens
+                }
+            )
+            
+            # Extraer y limpiar respuesta
+            assistant_message = response['message']['content']
+            cleaned_response = self._clean_response(assistant_message)
+            
+            logger.info(f"Chat response - Length: {len(cleaned_response)}")
+            
+            return {
+                "status": "success",
+                "response": cleaned_response,
+                "model": model,
+                "total_duration": response.get('total_duration', 0),
+                "load_duration": response.get('load_duration', 0),
+                "prompt_eval_count": response.get('prompt_eval_count', 0),
+                "eval_count": response.get('eval_count', 0)
+            }
+            
+        except Exception as e:
+            logger.error(f"Error en chat: {str(e)}")
+            return {
+                "status": "error",
+                "error": str(e),
+                "response": "Lo siento, ocurrió un error al procesar tu solicitud."
+            }
+    
+    def generate(
+        self,
+        prompt: str,
+        model: Optional[str] = None,
+        temperature: float = 0.7,
+        max_tokens: int = 2000
+    ) -> Dict[str, Any]:
+        """
+        Genera texto simple sin historial de chat
+        
+        Args:
+            prompt: Prompt de entrada
+            model: Modelo a usar
+            temperature: Temperatura de generación
+            max_tokens: Máximo de tokens
+            
+        Returns:
+            Texto generado con metadata
+        """
+        model = model or self.default_model
+        
+        try:
+            logger.info(f"Generate request - Model: {model}, Prompt length: {len(prompt)}")
+            
+            response = ollama.generate(
+                model=model,
+                prompt=prompt,
+                options={
+                    "temperature": temperature,
+                    "num_predict": max_tokens
+                }
+            )
+            
+            # Extraer y limpiar respuesta
+            generated_text = response['response']
+            cleaned_response = self._clean_response(generated_text)
+            
+            logger.info(f"Generate response - Length: {len(cleaned_response)}")
+            
+            return {
+                "status": "success",
+                "response": cleaned_response,
+                "model": model,
+                "total_duration": response.get('total_duration', 0),
+                "eval_count": response.get('eval_count', 0)
+            }
+            
+        except Exception as e:
+            logger.error(f"Error en generate: {str(e)}")
+            return {
+                "status": "error",
+                "error": str(e),
+                "response": "Error al generar respuesta."
+            }
+    
+    def list_models(self) -> List[Dict[str, Any]]:
+        """
+        Lista todos los modelos disponibles en Ollama
+        
+        Returns:
+            Lista de modelos con información
+        """
+        try:
+            models = ollama.list()
+            
+            logger.info(f"Modelos disponibles: {len(models['models'])}")
+            
+            return models['models']
+            
+        except Exception as e:
+            logger.error(f"Error listando modelos: {str(e)}")
+            return []
+    
+    def pull_model(self, model_name: str) -> Dict[str, Any]:
+        """
+        Descarga un modelo de Ollama
+        
+        Args:
+            model_name: Nombre del modelo a descargar
+            
+        Returns:
+            Estado de la descarga
+        """
+        try:
+            logger.info(f"Descargando modelo: {model_name}")
+            
+            ollama.pull(model_name)
+            
+            logger.info(f"Modelo {model_name} descargado")
+            
+            return {
+                "status": "success",
+                "model": model_name,
+                "message": f"Modelo {model_name} descargado correctamente"
+            }
+            
+        except Exception as e:
+            logger.error(f"Error descargando modelo: {str(e)}")
+            return {
+                "status": "error",
+                "error": str(e)
+            }
+    
+    def health_check(self) -> Dict[str, Any]:
+        """
+        Verifica el estado de conexión con Ollama
+        
+        Returns:
+            Estado de salud
+        """
+        try:
+            models = ollama.list()
+            
+            return {
+                "status": "healthy",
+                "host": self.host,
+                "models_available": len(models['models']),
+                "default_model": self.default_model
+            }
+            
+        except Exception as e:
+            logger.error(f"Health check failed: {str(e)}")
+            return {
+                "status": "unhealthy",
+                "error": str(e)
+            }
